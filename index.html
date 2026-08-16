@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>가열 방식별 열 손실 비교 대시보드</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', 'Malgun Gothic', sans-serif;
+            background: #0f172a;
+            color: #f8fafc;
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+        .dashboard {
+            background: #1e293b;
+            border-radius: 16px;
+            padding: 30px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.6);
+            width: 850px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            border: 1px solid #334155;
+        }
+        h1 {
+            margin: 0;
+            font-size: 24px;
+            color: #38bdf8;
+            text-align: center;
+            letter-spacing: -0.5px;
+        }
+        .panel-container {
+            display: flex;
+            gap: 20px;
+        }
+        .controls {
+            flex: 1;
+            background: #0f172a;
+            padding: 25px;
+            border-radius: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 25px;
+            border: 1px solid #334155;
+        }
+        .viz {
+            flex: 2;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background: #0f172a;
+            padding: 20px;
+            border-radius: 12px;
+            border: 1px solid #334155;
+        }
+        canvas {
+            background: #020617;
+            border-radius: 8px;
+            border: 1px solid #1e293b;
+            width: 100%;
+            height: 350px;
+        }
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        label {
+            font-size: 14px;
+            color: #94a3b8;
+            font-weight: 600;
+        }
+        .toggle-group {
+            display: flex;
+            gap: 10px;
+        }
+        button {
+            flex: 1;
+            padding: 12px 10px;
+            background: #334155;
+            border: 2px solid transparent;
+            color: #94a3b8;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: 0.2s;
+            font-weight: bold;
+            font-size: 13px;
+        }
+        button:hover { background: #475569; }
+        button.active {
+            background: #0369a1;
+            color: #ffffff;
+            border-color: #38bdf8;
+            box-shadow: 0 0 10px rgba(56, 189, 248, 0.3);
+        }
+        input[type=range] {
+            width: 100%;
+            cursor: pointer;
+            accent-color: #38bdf8;
+        }
+        .metric {
+            text-align: center;
+            margin-top: auto;
+            padding: 20px;
+            background: #1e293b;
+            border-radius: 8px;
+            border: 1px solid #334155;
+        }
+        .metric-title {
+            font-size: 14px;
+            color: #94a3b8;
+            margin-bottom: 8px;
+        }
+        .metric-value {
+            font-size: 38px;
+            font-weight: bold;
+            color: #f87171;
+            transition: color 0.3s;
+        }
+        .metric-value.high {
+            color: #4ade80;
+        }
+        .description {
+            font-size: 13px;
+            color: #64748b;
+            text-align: center;
+            margin-top: 10px;
+            line-height: 1.5;
+        }
+    </style>
+</head>
+<body>
+    <div class="dashboard">
+        <h1>가열 방식별 열 손실 시뮬레이터</h1>
+        
+        <div class="panel-container">
+            <!-- 좌측 컨트롤 패널 -->
+            <div class="controls">
+                <div class="control-group">
+                    <label>가열 방식 선택 (Heating Method)</label>
+                    <div class="toggle-group">
+                        <button id="btn-traditional" class="active">일반 열판<br>(Traditional)</button>
+                        <button id="btn-induction">인덕션 IH<br>(Induction)</button>
+                    </div>
+                </div>
+                
+                <div class="control-group">
+                    <label>가열 출력 강도 (Power Level): <span id="power-val" style="color:#f8fafc;">50</span>%</label>
+                    <input type="range" id="power-slider" min="10" max="100" value="50">
+                </div>
+
+                <div class="metric">
+                    <div class="metric-title">열 전달 효율 (Efficiency)</div>
+                    <div id="efficiency-val" class="metric-value">45%</div>
+                </div>
+            </div>
+
+            <!-- 우측 캔버스 비주얼 패널 -->
+            <div class="viz">
+                <canvas id="simCanvas" width="500" height="350"></canvas>
+                <div class="description" id="desc-text">
+                    바닥의 열판이 가열되며 공기 중으로 붉은 열 에너지가 대량으로 손실됩니다.
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('simCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // State
+        let mode = 'traditional';
+        let power = 50;
+        let particles = [];
+        let waveOffset = 0;
+
+        // DOM Elements
+        const btnTrad = document.getElementById('btn-traditional');
+        const btnInd = document.getElementById('btn-induction');
+        const slider = document.getElementById('power-slider');
+        const powerVal = document.getElementById('power-val');
+        const effVal = document.getElementById('efficiency-val');
+        const descText = document.getElementById('desc-text');
+
+        // Event Listeners
+        btnTrad.onclick = () => { 
+            mode = 'traditional'; 
+            btnTrad.classList.add('active'); 
+            btnInd.classList.remove('active'); 
+            particles = []; 
+            updateUI(); 
+        };
+        btnInd.onclick = () => { 
+            mode = 'induction'; 
+            btnInd.classList.add('active'); 
+            btnTrad.classList.remove('active'); 
+            particles = []; 
+            updateUI(); 
+        };
+        slider.oninput = (e) => { 
+            power = parseInt(e.target.value); 
+            powerVal.innerText = power; 
+            updateUI(); 
+        };
+
+        function updateUI() {
+            if(mode === 'traditional') {
+                let eff = (35 + (power * 0.15)).toFixed(1);
+                effVal.innerText = eff + '%';
+                effVal.className = 'metric-value'; // red
+                descText.innerHTML = "바닥의 열판(Hot plate)이 가열되며<br>공기 중으로 붉은 열 에너지가 대량으로 손실됩니다.";
+            } else {
+                let eff = (90 + (power * 0.08)).toFixed(1);
+                effVal.innerText = eff + '%';
+                effVal.className = 'metric-value high'; // green
+                descText.innerHTML = "자기장(Magnetic field)이 내솥을 직접 발열시켜<br>공기 중으로 손실되는 열 없이 에너지를 100% 흡수합니다.";
+            }
+        }
+        updateUI();
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            waveOffset += 0.1 * (power/30);
+            
+            const potX = 150, potY = 120, potW = 200, potH = 160;
+            
+            // 1. 하단 가열 장치 그리기
+            if (mode === 'traditional') {
+                // 열판 (넓게 퍼짐)
+                let heatColor = Math.min(255, 100 + power * 1.5);
+                ctx.fillStyle = `rgb(${heatColor}, 50, 20)`;
+                ctx.fillRect(potX - 30, potY + potH + 10, potW + 60, 25);
+                ctx.fillStyle = '#222';
+                ctx.fillRect(potX - 40, potY + potH + 35, potW + 80, 10);
+                
+                // 낭비되는 열 입자 생성 (양옆으로 새어나감)
+                if(Math.random() < power / 15) {
+                    // 좌측 손실
+                    particles.push({
+                        x: potX - 30 + Math.random()*20, y: potY + potH + 10,
+                        vx: -1.5 - Math.random(), vy: -2 - Math.random()*2,
+                        life: 1, type: 'waste'
+                    });
+                    // 우측 손실
+                    particles.push({
+                        x: potX + potW + 10 + Math.random()*20, y: potY + potH + 10,
+                        vx: 1.5 + Math.random(), vy: -2 - Math.random()*2,
+                        life: 1, type: 'waste'
+                    });
+                }
+            } else {
+                // 인덕션 코일 모듈
+                ctx.fillStyle = '#1e293b';
+                ctx.fillRect(potX + 10, potY + potH + 10, potW - 20, 20);
+                ctx.fillStyle = '#64748b';
+                for(let i=0; i<7; i++) {
+                    ctx.fillRect(potX + 25 + i * 24, potY + potH + 8, 8, 24);
+                }
+                
+                // 자기장 파동 이펙트 그리기
+                ctx.strokeStyle = `rgba(56, 189, 248, ${0.2 + power/250})`;
+                ctx.lineWidth = 2;
+                for(let i=1; i<=4; i++) {
+                    ctx.beginPath();
+                    // 타원형태로 솥 위를 통과하는 자기장
+                    ctx.ellipse(potX + potW/2, potY + potH, 35*i + Math.sin(waveOffset+i)*5, 20*i, 0, Math.PI, 2*Math.PI);
+                    ctx.stroke();
+                }
+            }
+            
+            // 2. 냄비(내솥) 테두리 그리기
+            ctx.beginPath();
+            ctx.moveTo(potX, potY);
+            ctx.lineTo(potX, potY + potH);
+            ctx.quadraticCurveTo(potX, potY + potH + 5, potX + 10, potY + potH + 5);
+            ctx.lineTo(potX + potW - 10, potY + potH + 5);
+            ctx.quadraticCurveTo(potX + potW, potY + potH + 5, potX + potW, potY + potH);
+            ctx.lineTo(potX + potW, potY);
+            
+            if (mode === 'traditional') {
+                // 열판의 열이 서서히 전달되는 모습 (아래만 약간 붉음)
+                let grad = ctx.createLinearGradient(0, potY + potH, 0, potY + potH/2);
+                grad.addColorStop(0, `rgb(${100 + power}, 80, 80)`);
+                grad.addColorStop(1, '#64748b');
+                ctx.strokeStyle = grad;
+                ctx.lineWidth = 10;
+                ctx.stroke();
+            } else {
+                // 솥 자체가 자기장에 반응해 붉게 발열하는 모습
+                let redVal = Math.min(255, 50 + power * 2);
+                ctx.strokeStyle = `rgb(${redVal}, 70, 70)`;
+                ctx.lineWidth = 10;
+                // 발열 글로우 효과
+                ctx.shadowColor = `rgba(255, 100, 100, ${power/100})`;
+                ctx.shadowBlur = power / 2.5;
+                ctx.stroke();
+                ctx.shadowBlur = 0; // 초기화
+            }
+
+            // 3. 내부 물/내용물 그리기
+            ctx.fillStyle = 'rgba(14, 165, 233, 0.2)';
+            ctx.fillRect(potX + 5, potY + 60, potW - 10, potH - 60);
+            
+            // 끓는 물방울 입자 생성
+            let boilRate = mode === 'induction' ? power/8 : power/20;
+            if(Math.random() < boilRate) {
+                particles.push({
+                    x: potX + 15 + Math.random()*(potW - 30),
+                    y: potY + potH - 5,
+                    vx: (Math.random() - 0.5) * 0.5,
+                    vy: -1 - Math.random() * (power/20),
+                    life: 1, type: 'water'
+                });
+            }
+            
+            // 4. 입자(Particles) 렌더링 및 업데이트
+            for(let i=particles.length-1; i>=0; i--) {
+                let p = particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.life -= 0.015;
+                
+                ctx.beginPath();
+                if(p.type === 'waste') {
+                    // 낭비되는 열 입자
+                    ctx.arc(p.x, p.y, 4 + (1-p.life)*4, 0, Math.PI*2);
+                    ctx.fillStyle = `rgba(248, 113, 113, ${p.life})`;
+                } else {
+                    // 끓는 기포 입자
+                    ctx.arc(p.x, p.y, 3, 0, Math.PI*2);
+                    ctx.fillStyle = `rgba(255, 255, 255, ${p.life})`;
+                    if(p.y < potY + 60) p.life -= 0.08; // 수면 위로 가면 빨리 사라짐
+                }
+                ctx.fill();
+                
+                if(p.life <= 0) particles.splice(i, 1);
+            }
+
+            requestAnimationFrame(draw);
+        }
+        
+        // 애니메이션 시작
+        draw();
+    </script>
+</body>
+</html>
